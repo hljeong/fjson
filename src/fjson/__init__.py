@@ -25,26 +25,26 @@ class FJson:
             self.fjson = fjson
             self.pos = pos
 
-        def walk(self) -> Iterator[tuple[int, int]]:
+        def _walk(self) -> Iterator[tuple[int, int]]:
             self.fjson.file.seek(self.pos)
             self.fjson.file.read(1)  # guaranteed to be "{"
-            self.fjson.skip_whitespace()
+            self.fjson._skip_whitespace()
 
-            if self.fjson.peek() == "}":
+            if self.fjson._peek() == "}":
                 return
 
             while True:
                 key_pos = self.fjson.file.tell()
-                self.fjson.skip_string()
-                self.fjson.skip_whitespace()
+                self.fjson._skip_string()
+                self.fjson._skip_whitespace()
 
                 if self.fjson.file.read(1) != ":":
                     raise self.fjson._error('expected ":"')
-                self.fjson.skip_whitespace()
+                self.fjson._skip_whitespace()
 
                 value_pos = self.fjson.file.tell()
-                self.fjson.skip_value()
-                self.fjson.skip_whitespace()
+                self.fjson._skip_value()
+                self.fjson._skip_whitespace()
 
                 pos = self.fjson.file.tell()
                 yield key_pos, value_pos
@@ -53,41 +53,41 @@ class FJson:
                 if (ch := self.fjson.file.read(1)) == "}":
                     return
                 if ch != ",": raise self.fjson._error('expected "," or "}"', eof=not ch)
-                self.fjson.skip_whitespace()
+                self.fjson._skip_whitespace()
 
         def __iter__(self) -> Iterator[str]:
             yield from self.keys()
 
         def keys(self) -> Iterator[str]:
-            for key_pos, _ in self.walk():
+            for key_pos, _ in self._walk():
                 self.fjson.file.seek(key_pos)
-                key = self.fjson.parse_string()
+                key = self.fjson._parse_string()
 
                 yield key
 
         def values(self) -> Iterator[FJson.Value]:
-            for _, value_pos in self.walk():
+            for _, value_pos in self._walk():
                 self.fjson.file.seek(value_pos)
-                value = self.fjson.parse_value()
+                value = self.fjson._parse_value()
 
                 yield value
 
         def items(self) -> Iterator[tuple[str, FJson.Value]]:
-            for key_pos, value_pos in self.walk():
+            for key_pos, value_pos in self._walk():
                 self.fjson.file.seek(key_pos)
-                key = self.fjson.parse_string()
+                key = self.fjson._parse_string()
 
                 self.fjson.file.seek(value_pos)
-                value = self.fjson.parse_value()
+                value = self.fjson._parse_value()
 
                 yield key, value
 
         def __getitem__(self, key: str) -> FJson.Value:
-            for key_pos, value_pos in self.walk():
+            for key_pos, value_pos in self._walk():
                 self.fjson.file.seek(key_pos)
-                if key == self.fjson.parse_string():
+                if key == self.fjson._parse_string():
                     self.fjson.file.seek(value_pos)
-                    return self.fjson.parse_value()
+                    return self.fjson._parse_value()
 
             raise KeyError(f"invalid key: {key}")
 
@@ -99,18 +99,18 @@ class FJson:
             self.fjson = fjson
             self.pos = pos
 
-        def walk(self) -> Iterator[int]:
+        def _walk(self) -> Iterator[int]:
             self.fjson.file.seek(self.pos)
             self.fjson.file.read(1)  # guaranteed to be "["
-            self.fjson.skip_whitespace()
+            self.fjson._skip_whitespace()
 
-            if self.fjson.peek() == "]":
+            if self.fjson._peek() == "]":
                 return
 
             while True:
                 value_pos = self.fjson.file.tell()
-                self.fjson.skip_value()
-                self.fjson.skip_whitespace()
+                self.fjson._skip_value()
+                self.fjson._skip_whitespace()
 
                 pos = self.fjson.file.tell()
                 yield value_pos
@@ -119,18 +119,18 @@ class FJson:
                 if (ch := self.fjson.file.read(1)) == "]":
                     return
                 if ch != ",": raise self.fjson._error('expected "," or "]"', eof=not ch)
-                self.fjson.skip_whitespace()
+                self.fjson._skip_whitespace()
 
         def __iter__(self) -> Iterator[FJson.Value]:
-            for elem_pos in self.walk():
+            for elem_pos in self._walk():
                 self.fjson.file.seek(elem_pos)
-                yield self.fjson.parse_value()
+                yield self.fjson._parse_value()
 
         def __getitem__(self, idx: int) -> FJson.Value:
-            for elem_idx, elem_pos in enumerate(self.walk()):
+            for elem_idx, elem_pos in enumerate(self._walk()):
                 if idx == elem_idx:
                     self.fjson.file.seek(elem_pos)
-                    return self.fjson.parse_value()
+                    return self.fjson._parse_value()
 
             raise IndexError(f"invalid index: {idx}")
 
@@ -156,10 +156,10 @@ class FJson:
         self.end = self.file.tell()
         self.file.seek(0)
 
-        self.skip_whitespace()
+        self._skip_whitespace()
 
-        value = self.parse_value()
-        self.skip_whitespace()
+        value = self._parse_value()
+        self._skip_whitespace()
 
         if self.file.read(1) != "":
             raise self._error("expected end of file")
@@ -220,15 +220,15 @@ class FJson:
         context = self._get_context(pos)
         return ValueError(f"row {row} col {col}\n{context} {msg}")
 
-    def peek(self) -> str | None:
+    def _peek(self) -> str | None:
         pos = self.file.tell()
         ch = self.file.read(1)
         if ch == "": return None
         self.file.seek(pos)
         return ch
 
-    def lookahead(self) -> FJson.ValueType:
-        match self.peek():
+    def _lookahead(self) -> FJson.ValueType:
+        match self._peek():
             case '"': return FJson.ValueType.STRING
             case ch if ch and ch in "-0123456789": return FJson.ValueType.NUMBER
             case "t": return FJson.ValueType.TRUE
@@ -240,7 +240,7 @@ class FJson:
 
     WHITESPACE = frozenset(" \n\r\t")
 
-    def skip_whitespace(self):
+    def _skip_whitespace(self):
         while True:
             pos = self.file.tell()
             ch = self.file.read(1)
@@ -248,18 +248,18 @@ class FJson:
                 if ch: self.file.seek(pos)
                 break
 
-    def parse_value(self) -> FJson.Value:
-        match self.lookahead():
-            case FJson.ValueType.STRING: return self.parse_string()
-            case FJson.ValueType.NUMBER: return self.parse_number()
-            case FJson.ValueType.TRUE: return self.parse_true()
-            case FJson.ValueType.FALSE: return self.parse_false()
-            case FJson.ValueType.NULL: return self.parse_null()
-            case FJson.ValueType.ARRAY: return self.parse_array()
-            case FJson.ValueType.OBJECT: return self.parse_object()
+    def _parse_value(self) -> FJson.Value:
+        match self._lookahead():
+            case FJson.ValueType.STRING: return self._parse_string()
+            case FJson.ValueType.NUMBER: return self._parse_number()
+            case FJson.ValueType.TRUE: return self._parse_true()
+            case FJson.ValueType.FALSE: return self._parse_false()
+            case FJson.ValueType.NULL: return self._parse_null()
+            case FJson.ValueType.ARRAY: return self._parse_array()
+            case FJson.ValueType.OBJECT: return self._parse_object()
             case _: raise AssertionError("unreachable")
 
-    def parse_string(self) -> str:
+    def _parse_string(self) -> str:
         start_pos = self.file.tell()
         buf = self.file.read(1)  # guaranteed to be '"'
         while True:
@@ -279,7 +279,7 @@ class FJson:
 
     NUMBER_CHARS = frozenset( "-+.eE0123456789")
 
-    def parse_number(self) -> int | float:
+    def _parse_number(self) -> int | float:
         start_pos = self.file.tell()
         buf = ""
         while True:
@@ -295,46 +295,46 @@ class FJson:
 
     LITERAL_FOLLOW = frozenset(",]} \n\r\t")
 
-    def parse_literal(self, literal: str):
+    def _parse_literal(self, literal: str):
         start_pos = self.file.tell()
         data = self.file.read(len(literal))
-        follow = self.peek()
+        follow = self._peek()
         if data != literal or (follow is not None and follow not in FJson.LITERAL_FOLLOW):
             raise self._error(f'expected "{literal}"', pos=start_pos)
 
-    def parse_true(self) -> Literal[True]:
-        self.parse_literal("true")
+    def _parse_true(self) -> Literal[True]:
+        self._parse_literal("true")
         return True
 
-    def parse_false(self) -> Literal[False]:
-        self.parse_literal("false")
+    def _parse_false(self) -> Literal[False]:
+        self._parse_literal("false")
         return False
 
-    def parse_null(self) -> Literal[None]:
-        self.parse_literal("null")
+    def _parse_null(self) -> Literal[None]:
+        self._parse_literal("null")
         return None
 
-    def parse_array(self) -> FJson.Array:
+    def _parse_array(self) -> FJson.Array:
         arr = FJson.Array(self, self.file.tell())
-        self.skip_array()
+        self._skip_array()
         return arr
 
-    def parse_object(self) -> FJson.Object:
+    def _parse_object(self) -> FJson.Object:
         obj = FJson.Object(self, self.file.tell())
-        self.skip_object()
+        self._skip_object()
         return obj
 
-    def skip_value(self):
-        match self.lookahead():
-            case FJson.ValueType.STRING: self.skip_string()
-            case FJson.ValueType.NUMBER: self.skip_number()
-            case FJson.ValueType.TRUE: self.skip_true()
-            case FJson.ValueType.FALSE: self.skip_false()
-            case FJson.ValueType.NULL: self.skip_null()
-            case FJson.ValueType.ARRAY: self.skip_array()
-            case FJson.ValueType.OBJECT: self.skip_object()
+    def _skip_value(self):
+        match self._lookahead():
+            case FJson.ValueType.STRING: self._skip_string()
+            case FJson.ValueType.NUMBER: self._skip_number()
+            case FJson.ValueType.TRUE: self._skip_true()
+            case FJson.ValueType.FALSE: self._skip_false()
+            case FJson.ValueType.NULL: self._skip_null()
+            case FJson.ValueType.ARRAY: self._skip_array()
+            case FJson.ValueType.OBJECT: self._skip_object()
 
-    def skip_string(self):
+    def _skip_string(self):
         start_pos = self.file.tell()
         self.file.read(1)  # guaranteed to be '"'
         while True:
@@ -343,7 +343,7 @@ class FJson:
                 case '"': return
                 case "": raise self._error("unterminated string", pos=start_pos)
 
-    def skip_number(self):
+    def _skip_number(self):
         while True:
             pos = self.file.tell()
             ch = self.file.read(1)
@@ -351,54 +351,54 @@ class FJson:
                 if ch: self.file.seek(pos)
                 return
 
-    def skip_true(self):
-        self.parse_literal("true")
+    def _skip_true(self):
+        self._parse_literal("true")
 
-    def skip_false(self):
-        self.parse_literal("false")
+    def _skip_false(self):
+        self._parse_literal("false")
 
-    def skip_null(self):
-        self.parse_literal("null")
+    def _skip_null(self):
+        self._parse_literal("null")
 
-    def skip_array(self):
+    def _skip_array(self):
         self.file.read(1)  # guaranteed to be "["
-        self.skip_whitespace()
+        self._skip_whitespace()
 
-        if self.peek() == "]":
+        if self._peek() == "]":
             self.file.read(1)
             return
 
         while True:
-            self.skip_value()
-            self.skip_whitespace()
+            self._skip_value()
+            self._skip_whitespace()
 
             ch = self.file.read(1)
             if ch == "]": return
             if ch != ",": raise self._error('expected "," or "]"', eof=not ch)
-            self.skip_whitespace()
+            self._skip_whitespace()
 
-    def skip_object(self):
+    def _skip_object(self):
         self.file.read(1)  # guaranteed to be "{"
-        self.skip_whitespace()
+        self._skip_whitespace()
 
-        if self.peek() == "}":
+        if self._peek() == "}":
             self.file.read(1)
             return
 
         while True:
-            self.skip_string()
-            self.skip_whitespace()
+            self._skip_string()
+            self._skip_whitespace()
 
             if self.file.read(1) != ':': raise self._error('expected ":"')
-            self.skip_whitespace()
+            self._skip_whitespace()
 
-            self.skip_value()
-            self.skip_whitespace()
+            self._skip_value()
+            self._skip_whitespace()
 
             ch = self.file.read(1)
             if ch == "}": return
             if ch != ",": raise self._error('expected "," or "}"', eof=not ch)
-            self.skip_whitespace()
+            self._skip_whitespace()
 
     @staticmethod
     def as_py(value: FJson.Value) -> JsonValue:
