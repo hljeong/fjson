@@ -155,8 +155,16 @@ class FJson:
         self.file.seek(0, 2)
         self.end = self.file.tell()
         self.file.seek(0)
+
         self.skip_whitespace()
-        return self.parse_value()
+
+        value = self.parse_value()
+        self.skip_whitespace()
+
+        if self.file.read(1) != "":
+            raise self._error("expected end of file")
+
+        return value
 
     def close(self):
         pass
