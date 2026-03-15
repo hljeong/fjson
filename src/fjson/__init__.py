@@ -52,7 +52,7 @@ class FJson:
 
                 if (ch := self.fjson.file.read(1)) == "}":
                     return
-                if ch != ",": raise self.fjson._error('expected ","')
+                if ch != ",": raise self.fjson._error('expected "," or "}"')
                 self.fjson.skip_whitespace()
 
         def __iter__(self) -> Iterator[str]:
@@ -118,7 +118,7 @@ class FJson:
 
                 if (ch := self.fjson.file.read(1)) == "]":
                     return
-                if ch != ",": raise self.fjson._error('expected ","')
+                if ch != ",": raise self.fjson._error('expected "," or "]"')
                 self.fjson.skip_whitespace()
 
         def __iter__(self) -> Iterator[FJson.Value]:
@@ -330,7 +330,7 @@ class FJson:
         while True:
             pos = self.file.tell()
             ch = self.file.read(1)
-            if ch not in "-+.eE0123456789":
+            if ch not in FJson.NUMBER_CHARS:
                 if ch: self.file.seek(pos)
                 return
 
@@ -357,7 +357,7 @@ class FJson:
 
             ch = self.file.read(1)
             if ch == "]": return
-            if ch != ",": raise self._error('expected ","')
+            if ch != ",": raise self._error('expected "," or "]"')
             self.skip_whitespace()
 
     def skip_object(self):
@@ -380,7 +380,7 @@ class FJson:
 
             ch = self.file.read(1)
             if ch == "}": return
-            if ch != ",": raise self._error('expected ","')
+            if ch != ",": raise self._error('expected "," or "}"')
             self.skip_whitespace()
 
     @staticmethod
