@@ -1,6 +1,6 @@
 import pytest
 import io
-from src.fjson.parser import FJson
+from src.fjson import FJson
 
 
 class TestFJsonBasics:
