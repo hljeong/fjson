@@ -1,1 +1,1 @@
-from .parser import parse_file
+from .parser import FJson, parse_file
