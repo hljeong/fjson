@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from enum import Enum
 import json
-import re
 from typing import Iterator, Literal, TextIO, TypeAlias
 
 JsonValue = str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
@@ -40,8 +39,7 @@ class FJson:
                 self.fjson.skip_whitespace()
 
                 if self.fjson.file.read(1) != ":":
-                    # todo: more descriptive error
-                    raise ValueError('expected ":"')
+                    raise self.fjson._error('expected ":"')
                 self.fjson.skip_whitespace()
 
                 value_pos = self.fjson.file.tell()
@@ -54,8 +52,7 @@ class FJson:
 
                 if (ch := self.fjson.file.read(1)) == "}":
                     return
-                # todo: more descriptive error
-                if ch != ",": raise ValueError('expected ","')
+                if ch != ",": raise self.fjson._error('expected ","')
                 self.fjson.skip_whitespace()
 
         def __iter__(self) -> Iterator[str]:
@@ -121,8 +118,7 @@ class FJson:
 
                 if (ch := self.fjson.file.read(1)) == "]":
                     return
-                # todo: more descriptive error
-                if ch != ",": raise ValueError('expected ","')
+                if ch != ",": raise self.fjson._error('expected ","')
                 self.fjson.skip_whitespace()
 
         def __iter__(self) -> Iterator[FJson.Value]:
@@ -162,6 +158,55 @@ class FJson:
     def close(self):
         pass
 
+    WINDOW_SIZE = 30
+
+    def _get_line_col(self, pos: int) -> tuple[int, int]:
+        self.file.seek(0)
+        row = 1
+        col = 1
+        for _ in range(pos):
+            match self.file.read(1):
+                case "": break
+                case "\n": row, col = row + 1, 1
+                case _: col += 1
+        return row, col
+
+    def _get_context(self, pos: int) -> str:
+        window = FJson.WINDOW_SIZE
+        start = max(0, pos - window)
+        self.file.seek(start)
+
+        before_len = pos - start
+        after = self.file.read(2 * window + 1)
+        after_len = len(after)
+
+        prefix = ""
+        pointer_pos = before_len
+
+        for i in range(before_len):
+            if after[i] in "\n\r\t":
+                pointer_pos += 1
+
+        if start > 0:
+            prefix = "... "
+            pointer_pos += 4
+
+        suffix = "" if after_len <= 2 * window else " ..."
+
+        content = prefix + after[:2 * window] + suffix
+        content = content.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+
+        pointer = "^".rjust(pointer_pos)
+
+        return f"| {content}\n| {pointer}"
+
+    def _error(self, msg: str, pos: int | None = None) -> ValueError:
+        if pos is None:
+            pos = self.file.tell()
+        row, col = self._get_line_col(pos)
+        context = self._get_context(pos)
+        return ValueError(f"row {row} col {col}\n{context} {msg}")
+
     def peek(self) -> str | None:
         pos = self.file.tell()
         ch = self.file.read(1)
@@ -178,8 +223,7 @@ class FJson:
             case "n": return FJson.ValueType.NULL
             case "[": return FJson.ValueType.ARRAY
             case "{": return FJson.ValueType.OBJECT
-            # todo: more descriptive error
-            case _: raise ValueError(f"expected value at pos {self.file.tell()}")
+            case _: raise self._error('expected value')
 
     WHITESPACE = frozenset(" \n\r\t")
 
@@ -214,11 +258,9 @@ class FJson:
                     try:
                         return json.loads(buf + '"')
                     except json.JSONDecodeError:
-                        # todo: fix pos in error msg
-                        raise ValueError(f'expected string at pos {self.file.tell()}, got "{buf}"')
+                        raise self._error("expected string")
 
-                # todo: more descriptive error
-                case "": raise ValueError(f"unterminated string at pos {self.file.tell()}")
+                case "": raise self._error("unterminated string")
                 case _: buf += ch
 
     NUMBER_CHARS = frozenset( "-+.eE0123456789")
@@ -233,8 +275,7 @@ class FJson:
                 try:
                     return json.loads(buf)
                 except json.JSONDecodeError:
-                    # todo: more descriptive error
-                    raise ValueError(f"expected number at pos {self.file.tell()}, got {buf}")
+                    raise self._error("expected number")
             buf += ch
 
     LITERAL_FOLLOW = frozenset(",]} \n\r\t")
@@ -243,8 +284,7 @@ class FJson:
         data = self.file.read(len(literal))
         follow = self.peek()
         if data != literal or (follow is not None and follow not in FJson.LITERAL_FOLLOW):
-            # todo: more descriptive error
-            raise ValueError(f'expected "{literal}" at pos {self.file.tell()}')
+            raise self._error(f'expected "{literal}"')
 
     def parse_true(self) -> Literal[True]:
         self.parse_literal("true")
@@ -284,8 +324,7 @@ class FJson:
             match self.file.read(1):
                 case "\\": self.file.read(1)  # skip escaped char
                 case '"': return
-                # todo: more descriptive error
-                case "": raise ValueError(f"unterminated string at pos {self.file.tell()}")
+                case "": raise self._error("unterminated string")
 
     def skip_number(self):
         while True:
@@ -318,8 +357,7 @@ class FJson:
 
             ch = self.file.read(1)
             if ch == "]": return
-            # todo: more descriptive error
-            if ch != ",": raise ValueError('expected ","')
+            if ch != ",": raise self._error('expected ","')
             self.skip_whitespace()
 
     def skip_object(self):
@@ -334,8 +372,7 @@ class FJson:
             self.skip_string()
             self.skip_whitespace()
 
-            # todo: more descriptive error
-            if self.file.read(1) != ':': raise ValueError('expected ":"')
+            if self.file.read(1) != ':': raise self._error('expected ":"')
             self.skip_whitespace()
 
             self.skip_value()
@@ -343,8 +380,7 @@ class FJson:
 
             ch = self.file.read(1)
             if ch == "}": return
-            # todo: more descriptive error
-            if ch != ",": raise ValueError('expected ","')
+            if ch != ",": raise self._error('expected ","')
             self.skip_whitespace()
 
     @staticmethod
