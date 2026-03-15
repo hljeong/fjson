@@ -52,7 +52,7 @@ class FJson:
 
                 if (ch := self.fjson.file.read(1)) == "}":
                     return
-                if ch != ",": raise self.fjson._error('expected "," or "}"')
+                if ch != ",": raise self.fjson._error('expected "," or "}"', eof=not ch)
                 self.fjson.skip_whitespace()
 
         def __iter__(self) -> Iterator[str]:
@@ -118,7 +118,7 @@ class FJson:
 
                 if (ch := self.fjson.file.read(1)) == "]":
                     return
-                if ch != ",": raise self.fjson._error('expected "," or "]"')
+                if ch != ",": raise self.fjson._error('expected "," or "]"', eof=not ch)
                 self.fjson.skip_whitespace()
 
         def __iter__(self) -> Iterator[FJson.Value]:
@@ -142,6 +142,7 @@ class FJson:
     def __init__(self, file: TextIO):
         if not file.seekable(): raise ValueError("input is not seekable")
         self.file = file
+        self.end = 0
 
     def __enter__(self) -> FJson.Value:
         return self.open()
@@ -151,6 +152,8 @@ class FJson:
         return False
 
     def open(self) -> FJson.Value:
+        self.file.seek(0, 2)
+        self.end = self.file.tell()
         self.file.seek(0)
         self.skip_whitespace()
         return self.parse_value()
@@ -166,7 +169,9 @@ class FJson:
         col = 1
         for _ in range(pos):
             match self.file.read(1):
-                case "": break
+                case "":
+                    col += 1
+                    break
                 case "\n": row, col = row + 1, 1
                 case _: col += 1
         return row, col
@@ -196,13 +201,13 @@ class FJson:
         content = prefix + after[:2 * window] + suffix
         content = content.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
 
-        pointer = "^".rjust(pointer_pos)
+        return f"| {content}\n| {'^':>{pointer_pos + 1}}"
 
-        return f"| {content}\n| {pointer}"
-
-    def _error(self, msg: str, pos: int | None = None) -> ValueError:
+    def _error(self, msg: str, *, pos: int | None = None, eof: bool = False) -> ValueError:
         if pos is None:
             pos = self.file.tell()
+            if not eof:
+                pos = max(0, pos - 1)
         row, col = self._get_line_col(pos)
         context = self._get_context(pos)
         return ValueError(f"row {row} col {col}\n{context} {msg}")
@@ -223,7 +228,7 @@ class FJson:
             case "n": return FJson.ValueType.NULL
             case "[": return FJson.ValueType.ARRAY
             case "{": return FJson.ValueType.OBJECT
-            case _: raise self._error('expected value')
+            case _: raise self._error('expected value', pos=self.file.tell())
 
     WHITESPACE = frozenset(" \n\r\t")
 
@@ -247,6 +252,7 @@ class FJson:
             case _: raise AssertionError("unreachable")
 
     def parse_string(self) -> str:
+        start_pos = self.file.tell()
         buf = self.file.read(1)  # guaranteed to be '"'
         while True:
             match ch := self.file.read(1):
@@ -258,14 +264,15 @@ class FJson:
                     try:
                         return json.loads(buf + '"')
                     except json.JSONDecodeError:
-                        raise self._error("expected string")
+                        raise self._error("expected string", pos=start_pos)
 
-                case "": raise self._error("unterminated string")
+                case "": raise self._error("unterminated string", pos=start_pos)
                 case _: buf += ch
 
     NUMBER_CHARS = frozenset( "-+.eE0123456789")
 
     def parse_number(self) -> int | float:
+        start_pos = self.file.tell()
         buf = ""
         while True:
             pos = self.file.tell()
@@ -275,16 +282,17 @@ class FJson:
                 try:
                     return json.loads(buf)
                 except json.JSONDecodeError:
-                    raise self._error("expected number")
+                    raise self._error("expected number", pos=start_pos)
             buf += ch
 
     LITERAL_FOLLOW = frozenset(",]} \n\r\t")
 
     def parse_literal(self, literal: str):
+        start_pos = self.file.tell()
         data = self.file.read(len(literal))
         follow = self.peek()
         if data != literal or (follow is not None and follow not in FJson.LITERAL_FOLLOW):
-            raise self._error(f'expected "{literal}"')
+            raise self._error(f'expected "{literal}"', pos=start_pos)
 
     def parse_true(self) -> Literal[True]:
         self.parse_literal("true")
@@ -319,12 +327,13 @@ class FJson:
             case FJson.ValueType.OBJECT: self.skip_object()
 
     def skip_string(self):
+        start_pos = self.file.tell()
         self.file.read(1)  # guaranteed to be '"'
         while True:
             match self.file.read(1):
                 case "\\": self.file.read(1)  # skip escaped char
                 case '"': return
-                case "": raise self._error("unterminated string")
+                case "": raise self._error("unterminated string", pos=start_pos)
 
     def skip_number(self):
         while True:
@@ -357,7 +366,7 @@ class FJson:
 
             ch = self.file.read(1)
             if ch == "]": return
-            if ch != ",": raise self._error('expected "," or "]"')
+            if ch != ",": raise self._error('expected "," or "]"', eof=not ch)
             self.skip_whitespace()
 
     def skip_object(self):
@@ -380,7 +389,7 @@ class FJson:
 
             ch = self.file.read(1)
             if ch == "}": return
-            if ch != ",": raise self._error('expected "," or "}"')
+            if ch != ",": raise self._error('expected "," or "}"', eof=not ch)
             self.skip_whitespace()
 
     @staticmethod

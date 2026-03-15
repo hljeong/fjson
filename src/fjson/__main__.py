@@ -26,7 +26,7 @@ def main():
     try:
         f = FJson.__new__(FJson)
         f.file = io.StringIO(content)
-        f.open()
+        FJson.as_py(f.open())
     except ValueError as e:
         print(f"fjson: {e}", file=sys.stderr)
         sys.exit(1)
